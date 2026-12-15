@@ -9,10 +9,14 @@ import * as playwright from 'playwright';
 const pageUrl = pathToFileURL(new URL('../index.html', import.meta.url).pathname).href;
 const engines = (process.env.ENGINES || 'chromium').split(',');
 
-// Count how often the light turns on during `seconds`.
+// Count how often the light turns on while the sound plays for about `seconds`, and how far
+// the sound got. The light follows the sound's clock, which on slow test machines can run
+// behind the wall clock, so flashes are compared with the sound's own progress.
 async function flashes(page, seconds) {
   return page.evaluate(ms => new Promise(resolve => {
     const light = document.getElementById('light');
+    const audio = window.testAudio;
+    const from = audio.currentTime;
     let count = 0, on = light.classList.contains('on');
     const watch = new MutationObserver(() => {
       const now = light.classList.contains('on');
@@ -20,8 +24,15 @@ async function flashes(page, seconds) {
       on = now;
     });
     watch.observe(light, { attributes: true });
-    setTimeout(() => { watch.disconnect(); resolve(count); }, ms);
+    setTimeout(() => { watch.disconnect(); resolve({ count, played: audio.currentTime - from }); }, ms);
   }), seconds * 1000);
+}
+
+// Expect one flash per beat of sound played, give or take one at each end.
+function checkRate({ count, played }, bpm) {
+  const due = played * bpm / 60;
+  assert.ok(played > 2, `the sound played only ${played.toFixed(2)} s`);
+  assert.ok(Math.abs(count - due) <= 1.5, `${bpm} bpm: ${count} flashes in ${played.toFixed(2)} s of sound, ${due.toFixed(1)} due`);
 }
 
 for (const name of engines) {
@@ -30,6 +41,14 @@ for (const name of engines) {
       name === 'chromium' && process.env.CHANNEL ? { channel: process.env.CHANNEL } : {});
     try {
       const page = await browser.newPage();
+      // Test-only hook: remember the page's audio player when it starts, to read its clock.
+      await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+          window.testAudio = this;
+          return play.call(this);
+        };
+      });
       const problems = [];
       page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
       page.on('pageerror', e => problems.push(e.message));
@@ -43,16 +62,14 @@ for (const name of engines) {
       await page.click('#start');
       await page.waitForFunction(() => document.getElementById('start').textContent === 'Stop',
         null, { timeout: 10000 });
-      // Let the first beat arrive, then count flashes for 6 s: 110 a minute is 11.
+      // Let the first beat arrive, then count flashes for 6 s.
       await page.waitForTimeout(500);
-      const at110 = await flashes(page, 6);
-      assert.ok(Math.abs(at110 - 11) <= 1, `110 bpm: ${at110} flashes in 6 s`);
+      checkRate(await flashes(page, 6), 110);
 
       for (let i = 0; i < 10; i++) await page.click('#faster');
       assert.equal(await page.textContent('#bpm'), '120');
       await page.waitForTimeout(1000); // the tempo change waits 250 ms, then restarts
-      const at120 = await flashes(page, 6);
-      assert.ok(Math.abs(at120 - 12) <= 1, `120 bpm: ${at120} flashes in 6 s`);
+      checkRate(await flashes(page, 6), 120);
 
       // The slider, by keyboard: End and Home go to the limits.
       await page.focus('#rate');

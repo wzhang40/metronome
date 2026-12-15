@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NJ0aIdrG1SZmSJqLO1g/F1R9J06BWzC+98cGT7n5Cf8='; style-src 'sha256-Q6B5saVRz8IkN9uXL3XOkYWyo6P4D6OshU4jnbMh3YM='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-n6m/6IaL4nfwNUqLSVFSUCbafNwdVD69DZujPe5kHR4='; style-src 'sha256-Q6B5saVRz8IkN9uXL3XOkYWyo6P4D6OshU4jnbMh3YM='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Metronome</title>
 <link rel="icon" href="data:,">
@@ -317,25 +317,13 @@ async function keepAwake(on) {
   }
 }
 
-// The light follows the sound's own clock, so they stay together. Some browsers move
-// currentTime forward in steps of a quarter second or so, which could jump over a whole
-// flash, so between steps the time is carried forward by the page's own clock (at most 0.5 s).
-let seen = -1, seenAt = 0;
-function soundTime() {
-  const t = audio.currentTime, now = performance.now();
-  if (t !== seen) {
-    seen = t;
-    seenAt = now;
-  }
-  return seen + Math.min(0.5, (now - seenAt) / 1000);
-}
-
+// The light follows the sound's own clock, so they stay together.
 function draw() {
   if (audio.paused) {
     drawing = false;
     return;
   }
-  const t = soundTime() - ONSET / RATE;
+  const t = audio.currentTime - ONSET / RATE;
   const beat = 60 / bpm;
   light.classList.toggle('on', t >= 0 && t % beat < Math.min(0.1, beat / 2));
   requestAnimationFrame(draw);
