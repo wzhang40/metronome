@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-n6m/6IaL4nfwNUqLSVFSUCbafNwdVD69DZujPe5kHR4='; style-src 'sha256-Q6B5saVRz8IkN9uXL3XOkYWyo6P4D6OshU4jnbMh3YM='; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metronome</title>
+<link rel="icon" href="data:,">
+<style>
+html, body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111;
+  color: #eee;
+  font-family: system-ui, sans-serif;
+  text-align: center;
+}
+main {
+  width: min(100%, 28rem);
+  padding: 1rem;
+  box-sizing: border-box;
+}
+/* The light is kept small (at most 120 px across): a beat can be up to 4 flashes a
+   second, and flashing over a small area stays within the WCAG 2.3.1 flash limit. */
+#light {
+  width: min(30vmin, 120px);
+  height: min(30vmin, 120px);
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: #333;
+}
+#light.on {
+  background: #e33;
+}
+#bpm {
+  display: block;
+  font-size: 5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+#rate {
+  flex: 1;
+  min-width: 0;
+}
+button {
+  min-width: 3.5rem;
+  min-height: 3.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #444;
+  color: #fff;
+  font: inherit;
+  font-size: 1.5rem;
+}
+#start, #cpr {
+  flex: 1;
+}
+#start {
+  background: #1f7a70;
+}
+#status {
+  min-height: 1.5em;
+  margin: 0 0 1rem;
+  color: #fb4;
+}
+.note {
+  color: #aaa;
+}
+</style>
+</head>
+<body>
+<main>
+<p id="status" role="status"></p>
+<div id="light" aria-hidden="true"></div>
+<output id="bpm" for="rate">110</output>
+<div>beats per minute</div>
+<div class="row">
+<button id="slower" type="button" aria-label="Slower">&minus;</button>
+<input id="rate" type="range" min="30" max="240" step="1" value="110" aria-label="Beats per minute">
+<button id="faster" type="button" aria-label="Faster">+</button>
+</div>
+<div class="row">
+<button id="start" type="button">Start</button>
+<button id="cpr" type="button">CPR 110</button>
+</div>
+<p class="note">CPR: 100&ndash;120 compressions a minute (AHA and ERC 2025 guidelines). This page: 30&ndash;240 beats a minute.</p>
+</main>
+<script>
+'use strict';
+// 8 click runs of 5 frames, after 1 silent frame; made by tools/make-clicks.mjs
+const ONSET = 2260; // samples from the start of a run to where the click is heard
+const CLICKS =
+  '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' +
+  'xo///38fGqQp4UaCe/WARikw//tUxAAACUk7DvkJAAgAADSDgAAEEAgAAAYDAoFAHKIl6Jh4zQN0' +
+  'fDGo6PAhYCFDzfj7HJJb8vJOZGX/nzFda//zUmjJ0kn//zFFlrYyS//8/U5iYtt///mRk68xFWyT' +
+  'EFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAAADSA' +
+  'AAAETEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAA//tUxAADwAABpAAAACAAADSAAAAETEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAAACQBq3PS3gAF+kOfDM9AAgAAAC3Bwxm97318v' +
+  '4VA+LglB9hqxxqYSQQw4GxkiUprO4CvjwFYyVfs9n8fDyJqHHA44MFz58pB9et//PiBwP/6NxcP4' +
+  'n/4Y/dRu+V23TQ0r59ZmCWDioJoQNdS2icnMbSANjIiQmGOeFQ43zTDeQ3DCsIjAQGTJAEUXgUGU' +
+  'bn+DwFKoKptSmpdnn/et880foIGgHeNLj////RVKayOASn8qbaaX/DlKYgpo//tUxAAACjxRFBhf' +
+  'gAFWDmX3G8AAp6m6BEK3mCWAi5iTMGgYGMBbmGPrQhgPwDqYQ6e4GMbA/AVA7jB1wCwxDwFSEIE4' +
+  'YJ2AKGFwAbwqAxGBngAit+XXT/4nb//Mft96v/v///+r1gEBAMAABOAYAgAAAAAeC0AtHhfAPfwA' +
+  'Kw9pEmK+4xEwrPluGD2AZEATRiYBA4kPguJeZbR6N/+/9XjD2J//////+276NcnKX8+9H+9H/ei/' +
+  '/0Xo//3piCmg//tUxAADykRDO7zGAAgAADSAAAAEE0baAABTmAG1MTECIERJEkkmRkZGRKEoyMhK' +
+  'OSSTT2I6EICQAwimK1atdBQYKCgoKBQUFBQYKCgoKigoKCkgoKCgoFBQUFN/woKBQUFBSQUFBSYg' +
+  'pqKZlxiYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAAADSAAAAETEFNRTMu' +
+  'MTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAAD' +
+  'wAABpAAAACAAADSAAAAETEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAA//tUxAAAAAABpBQAACKql+h3OfACCYjEikcgkEgcDYBAAA/6d4HRAoW/' +
+  'wcEDBASEIxWf/mNjEZqFhj0vGXM3/TA1gMEwQsDmMEAE3zHhkjTDnTCIgVQwnwFYMA9ArTMUAiUx' +
+  'QQT3MDlBZv/xICCMAxAISyRgQ4ASTAIhgM4C5///gYAcLwJENoHAABgBgCOXxVqMAUAATADABX//' +
+  '/+bn5uX4U7BFgCzJdaNxj////6likw+xm4zs0teTP6z+oBTQ//tUxAAACphLNbz+gAFRi6ICseAA' +
+  'ClroAABVwAH9fa0FOobDYVadKGp1EgToH0YAMwQBMOAQwpGozDTA3p7Qw8RsDHSYTh4Ag5MBQgMK' +
+  'wcMEQEQHRt/bENWREs6IjuWDnESj1Qc4NOywc//+pSUli7GIxY/UeWSI1GwJgGARmB6AwYMAB5g1' +
+  'hjGNcIGZm+ZxpfkYGVKD6YYQKxgcA3GAyEuYEgHhg0gNCEAN+pXKN/Y/eeefdWw/qNquUY7v9qYA' +
+  '//tUxAAACkSBZbmHkhgAADSDgAAEsGo2AASFw+GokAAAAATEd2tGv8DLGm077f5piBts7MT/+GT7' +
+  'Ovy5oxnU0Lf/JuW9NhUynL/wMAHsGwKQTBQsLinv//0Yr0Yp1W12KJf/884EmKYgpqKZlxiYGAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAAADSAAAAETEFNRTMuMTAwAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAA' +
+  'ADSAAAAETEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAA//tUxAAAAAABpBQAACKpnea3K3ACAYVDoeD4mDwFAgCAIA8L9gYXGeygNwnkDuUczRMD' +
+  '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' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAAADSAAAAETEFNRTMuMTAwAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//tUxAADwAABpAAAACAAADSCgAAE' +
+  'TEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  '//tUxAAACqiTQBlOgAFQi6f3n8AC0zBEY7KhFBIzfD0A6QPSAWQ/5gIAZgaBBgUTJnxP3/5hoCxi' +
+  'ADCCM2oDUycJ0wHBr/9znHpk44OTG///5ZSYcsNxs35bDP///++77/cNUtb/BmAf+ly2SAAApSUA' +
+  'Zq90+jLkbp0wy2k5NE5U62kpLCzEuSyQwOKjLKQN4+AwghxIumBwkJAELgIwSAEFmnZ0vK1nXf3z' +
+  '9Vsa4NO1HhE9wNO1BziLlg4RxEmA//tUxAAACoxdEBWPAAFZkCf3MYAB//+pSUli7GIxY/UeWSI1' +
+  'GwJgGARmB6AwYMAB5g1hjGNcIGZm+ZxpfkYGVKD6YYQKxgcA3GAyEuYEgHhg0gNCEAN+pXKN/Y/e' +
+  'eefdWw/qNquUY7v9tg1HwAAAuH40DAAAAACKjXZp/v8HDHiy90v823AZ3LACf9fZh9EZD/p1s0ft' +
+  'wq1r/9e7K3zUpuv7/+sRb65GmQA/MRkL7a///5BL4pK5fdyKJf/884EA//tUxAADwAABpBwAACAA' +
+  'ADSAAAAETEFNRTMuMTAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAA';
+
+// Sizes, matching tools/make-clicks.mjs.
+const RATE = 48000;          // samples per second
+const FRAME = 1152;          // samples per MP3 frame (24 ms)
+const BYTES = 192;           // bytes per MP3 frame at 64 kbit/s
+const SLOTS = 8;             // click positions per frame, 3 ms apart
+const RUN = 5;               // frames per click run
+const MINUTE = 60 * RATE / FRAME; // 2500 frames: one minute exactly
+const MIN = 30;              // slowest tempo, beats a minute
+const MAX = 240;             // fastest tempo (runs must not overlap: needs < 500)
+const CPR = 110;             // middle of the guideline range, 100 to 120
+
+const clicks = Uint8Array.from(atob(CLICKS), c => c.charCodeAt(0));
+const quiet = clicks.subarray(0, BYTES);
+const run = k => clicks.subarray(BYTES * (1 + k * RUN), BYTES * (1 + (k + 1) * RUN));
+
+// One minute of MP3 holding exactly `bpm` beats, so it loops without changing the tempo.
+// Beat j starts at slot round(j * 20000 / bpm), where a slot is 3 ms and a minute is 20000 slots.
+function build(bpm) {
+  const mp3 = new Uint8Array(MINUTE * BYTES);
+  for (let f = 0; f < MINUTE; f++) mp3.set(quiet, f * BYTES);
+  const slots = MINUTE * SLOTS;
+  for (let j = 0; j < bpm; j++) {
+    const s = Math.round(j * slots / bpm);
+    mp3.set(run(s % SLOTS), Math.floor(s / SLOTS) * BYTES);
+  }
+  return mp3;
+}
+
+const $ = id => document.getElementById(id);
+const status = $('status'), light = $('light'), shown = $('bpm'), rate = $('rate'), start = $('start');
+const audio = new Audio();
+audio.loop = true;
+let bpm = CPR, url = '', timer = 0, lock = null, drawing = false;
+
+// Accept only whole numbers in range; anything else keeps the last good tempo.
+function setTempo(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < MIN || n > MAX) {
+    status.textContent = `Tempo must be a whole number from ${MIN} to ${MAX}.`;
+    return;
+  }
+  status.textContent = '';
+  bpm = n;
+  rate.value = String(n);
+  shown.textContent = String(n);
+  clearTimeout(timer);
+  if (!audio.paused) timer = setTimeout(play, 250); // wait until the tempo stops changing
+}
+
+function play() {
+  const old = url;
+  url = URL.createObjectURL(new Blob([build(bpm)], { type: 'audio/mpeg' }));
+  audio.src = url;
+  if (old) URL.revokeObjectURL(old);
+  audio.play().catch(e => { status.textContent = `Could not play sound: ${e.message}`; });
+}
+
+function stop() {
+  clearTimeout(timer);
+  audio.pause();
+}
+
+// Keep the screen on while it plays, where the browser allows it; not essential.
+async function keepAwake(on) {
+  try {
+    if (on && !lock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    } else if (!on && lock) {
+      await lock.release();
+    }
+  } catch {
+    // The page works without it.
+  }
+}
+
+// The light follows the sound's own clock, so they stay together.
+function draw() {
+  if (audio.paused) {
+    drawing = false;
+    return;
+  }
+  const t = audio.currentTime - ONSET / RATE;
+  const beat = 60 / bpm;
+  light.classList.toggle('on', t >= 0 && t % beat < Math.min(0.1, beat / 2));
+  requestAnimationFrame(draw);
+}
+
+audio.addEventListener('playing', () => {
+  start.textContent = 'Stop';
+  keepAwake(true);
+  if (!drawing) {
+    drawing = true;
+    requestAnimationFrame(draw);
+  }
+});
+audio.addEventListener('pause', () => {
+  start.textContent = 'Start';
+  light.classList.remove('on');
+  keepAwake(false);
+});
+audio.addEventListener('error', () => {
+  status.textContent = `Sound error ${audio.error ? audio.error.code : ''}: this browser could not play the MP3.`;
+});
+document.addEventListener('visibilitychange', () => { if (!audio.paused) keepAwake(true); });
+
+rate.addEventListener('input', () => setTempo(rate.value));
+$('slower').addEventListener('click', () => setTempo(Math.max(MIN, bpm - 1)));
+$('faster').addEventListener('click', () => setTempo(Math.min(MAX, bpm + 1)));
+$('cpr').addEventListener('click', () => setTempo(CPR));
+start.addEventListener('click', () => { if (audio.paused) play(); else stop(); });
+</script>
+</body>
+</html>
