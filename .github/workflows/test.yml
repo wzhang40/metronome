@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   node-and-sound:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 has LAME 3.100, the version that made the click data, so the data can be
+    # remade byte for byte. Newer images have 3.101, and that test is then skipped.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

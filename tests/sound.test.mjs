@@ -23,8 +23,13 @@ function onsets(pcm) {
   return out;
 }
 
-test('click data in the page is what tools/make-clicks.mjs makes', () => {
-  const data = make();
+// The data was made with LAME 3.100; other versions encode slightly differently, and
+// write their own version into every frame, so only 3.100 can remake it byte for byte.
+const data = make();
+const lame = data.quiet.toString('latin1').match(/LAME[0-9.]+( \(beta \d+\))?/)[0];
+
+test('click data in the page is what tools/make-clicks.mjs makes', { skip: lame !== 'LAME3.100' &&
+    `ffmpeg uses ${lame}, not LAME3.100, so the bytes can't match` }, () => {
   assert.equal(Buffer.concat([data.quiet, ...data.runs]).toString('base64'), s.CLICKS);
   assert.equal(onset(data), s.ONSET);
 });

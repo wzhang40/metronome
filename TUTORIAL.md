@@ -35,7 +35,7 @@ Each click run is 5 frames (120 ms). At the fastest tempo, 240, beats are 250 ms
 2. **`build(bpm)`**: makes the minute of MP3 described in section 3.
 3. **`setTempo(value)`**: accepts only whole numbers from 30 to 240, and otherwise keeps the old tempo and shows a message. While playing, it waits 250 ms for the tempo to stop changing, then restarts.
 4. **`play()`**: wraps the MP3 bytes in a `Blob`, gives it a `blob:` address that exists only in this page's memory, and plays it on a loop.
-5. **`draw()`**: on every screen refresh, reads how far the player has got (`audio.currentTime`) and lights the circle for the first 0.1 s of each beat. Following the player's own clock keeps light and sound together.
+5. **`draw()`**: on every screen refresh, reads how far the player has got (`audio.currentTime`) and lights the circle for the first 0.1 s of each beat. Following the player's own clock keeps light and sound together. Firefox and WebKit move `currentTime` forward in coarse steps, which can skip a whole 0.1 s flash, so `soundTime()` carries the time forward between steps with the page's own clock, for at most 0.5 s.
 6. **`keepAwake()`**: asks the browser to keep the screen on while playing (the Screen Wake Lock API). If the browser can't, nothing else changes.
 
 ## 5. How to verify it yourself

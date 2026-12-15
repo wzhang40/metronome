@@ -10,4 +10,7 @@ What this project taught, especially surprises and mistakes. Mark a lesson **(ge
 
 ## Testing
 
+- **(general) `audio.currentTime` can move in coarse steps.** In Firefox and WebKit on GitHub's machines, a light driven by `currentTime` showed 9 of 11 flashes, most likely because the time jumped over the 0.1 s flash window. Carry the time forward between steps with `performance.now()`.
+- **(general) Encoder output depends on the encoder's version.** The runner's newer image had LAME 3.101 (beta 3), which writes its version into every frame, so a byte-for-byte remake failed. Pin the runner image, and skip, with a reason, when the version differs.
+
 - **An empty icon still needs a policy entry.** `<link rel="icon" href="data:,">` stops a request for `/favicon.ico`, but Chrome then logs a policy error unless `img-src data:` is allowed.
